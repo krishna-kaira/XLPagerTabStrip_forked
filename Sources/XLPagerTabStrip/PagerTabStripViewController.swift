@@ -68,17 +68,20 @@ open class PagerTabStripViewController: UIViewController, UIScrollViewDelegate {
     }
 
     open var scrollPercentage: CGFloat {
+        let contentOffsetX = logicalContentOffset(containerView.contentOffset.x)
         if swipeDirection != .right {
-            let module = fmod(containerView.contentOffset.x, pageWidth)
+            let module = fmod(contentOffsetX, pageWidth)
             return module == 0.0 ? 1.0 : module / pageWidth
         }
-        return 1 - fmod(containerView.contentOffset.x >= 0 ? containerView.contentOffset.x : pageWidth + containerView.contentOffset.x, pageWidth) / pageWidth
+        return 1 - fmod(contentOffsetX >= 0 ? contentOffsetX : pageWidth + contentOffsetX, pageWidth) / pageWidth
     }
 
+    /// `.left` means towards a higher index, `.right` towards a lower one, in both layout directions.
     open var swipeDirection: SwipeDirection {
-        if containerView.contentOffset.x > lastContentOffset {
+        let contentOffsetX = logicalContentOffset(containerView.contentOffset.x)
+        if contentOffsetX > lastContentOffset {
             return .left
-        } else if containerView.contentOffset.x < lastContentOffset {
+        } else if contentOffsetX < lastContentOffset {
             return .right
         }
         return .none
@@ -186,7 +189,7 @@ open class PagerTabStripViewController: UIViewController, UIScrollViewDelegate {
     // MARK: - Helpers
 
     open func updateIfNeeded() {
-        if isViewLoaded && !lastSize.equalTo(containerView.bounds.size) {
+        if isViewLoaded && (!lastSize.equalTo(containerView.bounds.size) || layoutDirectionDidChange) {
             updateContent()
         }
     }
@@ -196,11 +199,11 @@ open class PagerTabStripViewController: UIViewController, UIScrollViewDelegate {
     }
 
     open func pageOffsetForChild(at index: Int) -> CGFloat {
-        return CGFloat(index) * containerView.bounds.width
+        return logicalContentOffset(CGFloat(index) * containerView.bounds.width)
     }
 
     open func offsetForChild(at index: Int) -> CGFloat {
-        return (CGFloat(index) * containerView.bounds.width) + ((containerView.bounds.width - view.bounds.width) * 0.5)
+        return logicalContentOffset(CGFloat(index) * containerView.bounds.width) + ((containerView.bounds.width - view.bounds.width) * 0.5)
     }
 
     open func offsetForChild(viewController: UIViewController) throws -> CGFloat {
@@ -216,7 +219,7 @@ open class PagerTabStripViewController: UIViewController, UIScrollViewDelegate {
     }
 
     open func virtualPageFor(contentOffset: CGFloat) -> Int {
-        return Int((contentOffset + 1.5 * pageWidth) / pageWidth) - 1
+        return Int((logicalContentOffset(contentOffset) + 1.5 * pageWidth) / pageWidth) - 1
     }
 
     open func pageFor(virtualPage: Int) -> Int {
@@ -230,8 +233,9 @@ open class PagerTabStripViewController: UIViewController, UIScrollViewDelegate {
     }
 
     open func updateContent() {
-        if lastSize.width != containerView.bounds.size.width {
+        if lastSize.width != containerView.bounds.size.width || layoutDirectionDidChange {
             lastSize = containerView.bounds.size
+            isLaidOutRightToLeft = isRightToLeft
             containerView.contentOffset = CGPoint(x: pageOffsetForChild(at: currentIndex), y: 0)
         }
         lastSize = containerView.bounds.size
@@ -291,6 +295,14 @@ open class PagerTabStripViewController: UIViewController, UIScrollViewDelegate {
             childController.endAppearanceTransition()
         }
         reloadViewControllers()
+        if isRightToLeft {
+            // In RTL a page's offset depends on the page count. Move to the current page before the content size
+            // changes, otherwise UIKit can clamp the old offset onto a different page. The move is not a swipe, and
+            // must not report other indices while subclasses (e.g. the button bar) still show the old page count.
+            currentIndex = min(currentIndex, viewControllers.count - 1)
+            lastContentOffset = CGFloat(currentIndex) * containerView.bounds.width
+            containerView.contentOffset = CGPoint(x: pageOffsetForChild(at: currentIndex), y: 0)
+        }
         containerView.contentSize = CGSize(width: containerView.bounds.width * CGFloat(viewControllers.count), height: containerView.contentSize.height)
         if currentIndex >= viewControllers.count {
             currentIndex = viewControllers.count - 1
@@ -305,7 +317,7 @@ open class PagerTabStripViewController: UIViewController, UIScrollViewDelegate {
     open func scrollViewDidScroll(_ scrollView: UIScrollView) {
         if containerView == scrollView {
             updateContent()
-            lastContentOffset = scrollView.contentOffset.x
+            lastContentOffset = logicalContentOffset(scrollView.contentOffset.x)
         }
     }
 
@@ -339,6 +351,22 @@ open class PagerTabStripViewController: UIViewController, UIScrollViewDelegate {
     }
 
     // MARK: Private
+
+    private var isRightToLeft: Bool {
+        return isViewLoaded && view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+    }
+
+    private var layoutDirectionDidChange: Bool {
+        return isLaidOutRightToLeft != isRightToLeft
+    }
+
+    /// Converts between a logical offset, where page 0 starts at x = 0 as in LTR, and `containerView.contentOffset.x`.
+    /// UIScrollView does not mirror its content offset, so in RTL page 0 is the last physical page.
+    /// Identity in LTR; in RTL it is its own inverse, so it maps in both directions.
+    private func logicalContentOffset(_ offset: CGFloat) -> CGFloat {
+        guard isRightToLeft else { return offset }
+        return CGFloat(viewControllers.count - 1) * containerView.bounds.width - offset
+    }
 
     private func progressiveIndicatorData(_ virtualPage: Int) -> (Int, Int, CGFloat) {
         let count = viewControllers.count
@@ -391,6 +419,7 @@ open class PagerTabStripViewController: UIViewController, UIScrollViewDelegate {
     private var lastContentOffset: CGFloat = 0.0
     private var pageBeforeRotate = 0
     private var lastSize = CGSize(width: 0, height: 0)
+    private var isLaidOutRightToLeft = false
     internal var isViewRotating = false
     internal var isViewAppearing = false
 

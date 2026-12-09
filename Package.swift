@@ -24,6 +24,11 @@ let package = Package(
         .target(
             name: "XLPagerTabStrip",
             dependencies: ["FXPageControl"]),
+        .testTarget(
+            name: "XLPagerTabStripTests",
+            dependencies: ["XLPagerTabStrip"],
+            path: "Tests",
+            exclude: ["Info.plist"]),
     ],
     swiftLanguageVersions: [
            .v5

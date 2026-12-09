@@ -84,12 +84,13 @@ open class ButtonBarView: UICollectionView {
         var toFrame: CGRect
 
         if toIndex < 0 || toIndex > numberOfItems - 1 {
+            let isMirrored = areItemsMirrored
             if toIndex < 0 {
                 let cellAtts = layoutAttributesForItem(at: IndexPath(item: 0, section: 0))
-                toFrame = cellAtts!.frame.offsetBy(dx: -cellAtts!.frame.size.width, dy: 0)
+                toFrame = cellAtts!.frame.offsetBy(dx: isMirrored ? cellAtts!.frame.size.width : -cellAtts!.frame.size.width, dy: 0)
             } else {
                 let cellAtts = layoutAttributesForItem(at: IndexPath(item: (numberOfItems - 1), section: 0))
-                toFrame = cellAtts!.frame.offsetBy(dx: cellAtts!.frame.size.width, dy: 0)
+                toFrame = cellAtts!.frame.offsetBy(dx: isMirrored ? -cellAtts!.frame.size.width : cellAtts!.frame.size.width, dy: 0)
             }
         } else {
             toFrame = layoutAttributesForItem(at: IndexPath(item: toIndex, section: 0))!.frame
@@ -162,10 +163,27 @@ open class ButtonBarView: UICollectionView {
             alignmentOffset = leftAlignmentOffset + (rightAlignmentOffset - leftAlignmentOffset) * CGFloat(progress) - cellHalfWidth
         }
 
+        // Alignment cases are leading/trailing: mirrored tabs put the leading inset (`sectionInset.left`) on the right.
+        if areItemsMirrored {
+            alignmentOffset = frame.size.width - cellFrame.size.width - alignmentOffset
+        }
+
         var contentOffset = cellFrame.origin.x - alignmentOffset
         contentOffset = max(0, contentOffset)
         contentOffset = min(contentSize.width - frame.size.width, contentOffset)
         return contentOffset
+    }
+
+    /// True when the tabs run right to left (index 0 rightmost). Read from the layout rather than assumed from the
+    /// layout direction, because UIKit does not mirror every flow layout in RTL (for example, items of differing widths).
+    private var areItemsMirrored: Bool {
+        guard effectiveUserInterfaceLayoutDirection == .rightToLeft else { return false }
+        let numberOfItems = dataSource?.collectionView(self, numberOfItemsInSection: 0) ?? 0
+        guard numberOfItems > 0, let first = layoutAttributesForItem(at: IndexPath(item: 0, section: 0)) else { return true }
+        guard numberOfItems > 1, let last = layoutAttributesForItem(at: IndexPath(item: numberOfItems - 1, section: 0)) else {
+            return first.frame.midX > collectionViewLayout.collectionViewContentSize.width / 2
+        }
+        return first.frame.minX > last.frame.minX
     }
 
     private func updateSelectedBarYPosition() {
